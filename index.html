@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Who can see whom? A climb from 1D to 4D</title>
+<style>
+  :root { color-scheme: light dark; --ink:#1b1d3a; --bg:#f3f5fc; --a:#d1345b; --b:#00798c; --c:#b07400; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#e9ebff; --bg:#111232; --a:#ff6b8f; --b:#4fd8e8; --c:#ffc14d; } }
+  body { background:var(--bg); color:var(--ink); font:18px/1.6 Georgia,serif; max-width:660px; margin:auto; padding:20px; }
+  h1,h2 { line-height:1.2; } h2 { margin-top:70px; }
+  canvas,input[type=range] { width:100%; accent-color:var(--a); }
+  select { font:inherit; padding:6px; }
+  output { display:block; font-weight:bold; min-height:3em; }
+</style>
+</head>
+<body>
+<h1>Who can see whom?</h1>
+<p>Start as a creature on a line. Climb one dimension at a time, and watch walls stop being walls.</p>
+
+<h2>1D: life on a line</h2>
+<p>You are the red creature. Slide yourself along the line.</p>
+<input type="range" id="s1" min="40" max="560" value="300" aria-label="Your position on the line">
+<canvas id="c1" width="600" height="170"></canvas>
+<p>You only ever see the nearest end of your neighbour, as a single point. Anything behind it is hidden, and you can never get past it.</p>
+
+<h2>2D: life on a sheet</h2>
+<p>Now walk around a flat world. The strip at the bottom is everything your eye receives.</p>
+<input type="range" id="s2" min="0" max="100" value="0" aria-label="Walk around the flat world">
+<canvas id="c2" width="600" height="380"></canvas>
+<p>You can see the whole side of the blue line creature. But the gold creature is shut inside a square house, so the walls hide it.</p>
+
+<h2>3D: you look down</h2>
+<p>Lift your eyes out of the sheet.</p>
+<input type="range" id="s3" min="0" max="100" value="0" aria-label="Rise above the flat world">
+<canvas id="c3" width="600" height="340"></canvas>
+<output id="o3"></output>
+
+<h2>4D: someone looks at you</h2>
+<p>This is a tesseract, the 4D cousin of a cube, squashed onto your screen. Turn it through the fourth direction and the “inner” cube swaps places with the “outer” one.</p>
+<input type="range" id="s4" min="0" max="628" value="0" aria-label="Rotate through the fourth dimension">
+<canvas id="c4" width="600" height="420"></canvas>
+<p>By the same pattern, a 4D creature could look into your locked room, or inside your body, without opening anything.</p>
+
+<h2>Test the ladder</h2>
+<p><label>A <select id="me"><option>1</option><option>2</option><option selected>3</option><option>4</option></select>D creature looking at a
+<select id="you"><option>1</option><option>2</option><option>3</option><option selected>4</option></select>D creature</label></p>
+<output id="ladder" aria-live="polite"></output>
+
+<h2>Old light and “right now”</h2>
+<p>You never see a star as it is. Its light needs time to reach you. Choose how far away it is.</p>
+<input type="range" id="s5" min="1" max="100000" value="1000" aria-label="Distance to the star in light years">
+<output id="o5"></output>
+<p><b>The idea being imagined:</b> a 4D being (call it a god or an alien) would not wait for that light. It could look at any place as it is now. This is speculation. In Einstein’s relativity, there is not even one shared “now” for faraway places.</p>
+
+<h2>A hypothesis: black holes as punctures</h2>
+<p>What if a black hole were a hole in our 3D “slide”, leading upward? Lower the traveller toward it.</p>
+<input type="range" id="s6" min="0" max="100" value="0" aria-label="Distance fallen toward the black hole">
+<canvas id="c6" width="600" height="300"></canvas>
+<output id="o6"></output>
+<p>The stretching is real physics, caused by tides in gravity. The doorway to higher dimensions is an untested idea, with no evidence so far.</p>
+
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// Clear a canvas and return its drawing tool
+function pen(id) {
+  const c = $(id), g = c.getContext('2d');
+  g.clearRect(0, 0, c.width, c.height);
+  g.lineWidth = 4; g.font = '20px Georgia'; g.fillStyle = css('--ink');
+  return g;
+}
+function line(g, x1, y1, x2, y2, color) {
+  g.strokeStyle = color; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+}
+
+function oneD() {
+  const g = pen('c1'), x = +$('s1').value;
+  // Neighbours sit at both ends; you are squeezed between them
+  line(g, 0, 60, 600, 60, css('--ink'));
+  g.lineWidth = 14;
+  line(g, 0, 60, 20, 60, css('--b'));
+  line(g, x - 15, 60, x + 15, 60, css('--a'));
+  line(g, 580, 60, 600, 60, css('--c'));
+  g.fillText('What you see: one point each way', 10, 115);
+  g.fillStyle = css('--b'); g.fillRect(230, 135, 12, 12);
+  g.fillStyle = css('--c'); g.fillRect(360, 135, 12, 12);
+}
+
+// Walls of the flat world: [x1, y1, x2, y2, colour]
+const walls = [
+  [250,80,350,80,'--ink'], [350,80,350,180,'--ink'], [350,180,250,180,'--ink'], [250,180,250,80,'--ink'],
+  [285,130,315,130,'--c'], // creature inside the house
+  [60,60,60,200,'--b']     // line creature outside
+];
+
+// Distance along a ray (from ox,oy in direction dx,dy) to a wall
+function hit(ox, oy, dx, dy, [x1,y1,x2,y2]) {
+  const sx = x2 - x1, sy = y2 - y1, d = dx * sy - dy * sx;
+  if (Math.abs(d) < 1e-9) return Infinity;            // parallel: never meet
+  const t = ((x1-ox)*sy - (y1-oy)*sx) / d;            // distance along the ray
+  const u = ((x1-ox)*dy - (y1-oy)*dx) / d;            // 0..1 means on the wall
+  return t > 0 && u >= 0 && u <= 1 ? t : Infinity;
+}
+
+function twoD() {
+  const g = pen('c2'), a = +$('s2').value / 100 * 2 * Math.PI;
+  const ox = 300 + 190 * Math.cos(a), oy = 135 + 110 * Math.sin(a);
+  walls.forEach(w => line(g, w[0], w[1], w[2], w[3], css(w[4])));
+  g.fillStyle = css('--a'); g.fillRect(ox - 8, oy - 8, 16, 16);
+  g.fillStyle = css('--ink'); g.fillText('Your 1D view, all around you', 10, 290);
+  // Send one ray per screen column and colour it by the nearest wall
+  for (let col = 0; col < 600; col++) {
+    const r = col / 600 * 2 * Math.PI;
+    let best = Infinity, color = null;
+    for (const w of walls) {
+      const t = hit(ox, oy, Math.cos(r), Math.sin(r), w);
+      if (t < best) { best = t; color = w[4]; }
+    }
+    if (color) { g.fillStyle = css(color); g.fillRect(col, 310, 1, 40); }
+  }
+}
+
+function threeD() {
+  const g = pen('c3'), k = +$('s3').value / 100; // 0 = edge on, 1 = from above
+  const P = (x, y, z = 0) => [300 + x, 210 + y * k - z * (1 - k)];
+  const corners = [[-130,-100],[130,-100],[130,100],[-130,100]];
+  // Each wall of the house is a low fence in the sheet
+  corners.forEach(([x,y], i) => {
+    const [nx,ny] = corners[(i+1) % 4];
+    line(g, ...P(x,y), ...P(nx,ny), css('--ink'));
+    line(g, ...P(x,y,30), ...P(nx,ny,30), css('--ink'));
+    line(g, ...P(x,y), ...P(x,y,30), css('--ink'));
+  });
+  if (k > 0.3) { g.fillStyle = css('--c'); g.fillRect(...P(-30,-25 * k), 60, 50 * k); }
+  $('o3').textContent = k > 0.3 ? 'You see the walls AND the creature inside, at once.'
+                                : 'From the edge, you see only walls.';
+}
+
+function fourD() {
+  const g = pen('c4'), a = +$('s4').value / 100;
+  const pts = [];
+  // 16 corners: every mix of -1 and +1 in x, y, z, w
+  for (let i = 0; i < 16; i++) {
+    let [x,y,z,w] = [1,2,4,8].map(bit => i & bit ? 1 : -1);
+    [x,w] = [x*Math.cos(a) - w*Math.sin(a), x*Math.sin(a) + w*Math.cos(a)]; // 4D turn
+    [x,z] = [x*.87 - z*.5, x*.5 + z*.87];  // fixed tilts so you can see depth
+    [y,z] = [y*.94 - z*.34, y*.34 + z*.94];
+    const s4 = 3 / (3 - w), s3 = 6 / (6 - z); // nearer things look bigger
+    pts.push([300 + x*s4*s3*80, 210 + y*s4*s3*80]);
+  }
+  // Join corners that differ in exactly one coordinate (32 edges)
+  for (let i = 0; i < 16; i++)
+    for (const bit of [1,2,4,8])
+      if (!(i & bit)) line(g, ...pts[i], ...pts[i|bit], css(bit === 8 ? '--a' : '--b'));
+}
+
+function ladder() {
+  const me = +$('me').value, you = +$('you').value;
+  $('ladder').textContent =
+    me > you ? `Yes. A ${me}D creature can take in the whole ${you}D creature, insides included.`
+    : me === you ? 'Only the outside. Its insides stay hidden.'
+    : `Not fully. A ${me}D creature gets at most a ${me}D slice of it, and may not know what it is.`;
+}
+
+function star() {
+  const y = (+$('s5').value).toLocaleString('en-IN');
+  $('o5').textContent = `You see the star as it was ${y} years ago. It may have changed since.`;
+}
+
+function hole() {
+  const g = pen('c6'), f = +$('s6').value / 100;
+  g.fillStyle = '#000'; g.beginPath(); g.ellipse(300, 260, 110, 30, 0, 0, 7); g.fill();
+  g.strokeStyle = css('--c'); g.stroke();
+  // The traveller gets longer and thinner while falling
+  const h = 40 + 150 * f * f, w = 30 - 22 * f;
+  g.fillStyle = css('--a'); g.fillRect(300 - w/2, 20 + f * f * 40, w, h);
+  $('o6').textContent = f < .4 ? 'Far away: almost normal.' : f < .8 ? 'Feet pulled harder than head.' : 'Spaghettification.';
+}
+
+const all = { s1: oneD, s2: twoD, s3: threeD, s4: fourD, s5: star, s6: hole };
+for (const id in all) $(id).addEventListener('input', all[id]);
+$('me').onchange = $('you').onchange = ladder;
+function drawAll() { Object.values(all).forEach(f => f()); ladder(); }
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawAll);
+drawAll();
+</script>
+</body>
+</html>
